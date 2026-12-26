@@ -1,5 +1,24 @@
 # Architecture and threat model
 
+## System overview
+
+The dashboard offers two independent workflows. Built-in incident replay calls a fixed fixture and records validated observations. Repository inspection reads public SQL and returns a stateless finding. Both use isolated controls for repair validation.
+
+```mermaid
+flowchart TD
+    Browser["React dashboard"] --> API["FastAPI"]
+    API --> Fixture["Orders fixture"]
+    Fixture --> DB["PostgreSQL"]
+    API --> DB
+    API --> Inspector["SQL inspector"]
+    Inspector --> GitHub["Public GitHub files"]
+    Inspector --> DB
+```
+
+In the hosted image, the fixture is bound to loopback and PostgreSQL uses a private Unix socket. In Compose, each component runs in its own container. The local operator CLI is a separate process with explicit approval for GitHub writes.
+
+## Local incident replay
+
 In the local Compose setup, the React and TypeScript dashboard uses a same-origin /api proxy. FastAPI sends a
 fixed synthetic order to a separate FastAPI target over the internal network.
 The fixture runs a parameterized insert against PostgreSQL and rolls back on error.
@@ -79,7 +98,7 @@ flowchart TD
 
 The [hosted demo](https://traceroot-ai-tuar.onrender.com/) runs a separate [Docker image](../deploy/Dockerfile). One public FastAPI process serves the React bundle and the incident API. The orders fixture listens only on loopback. PostgreSQL runs on a Unix socket inside a private runtime directory. Initialization assigns different database roles to the investigator and fixture. Each container starts with an empty database. There is no persistent disk.
 
-A browser-generated random session key stays in session storage. The API uses its hash to scope every incident listing, lookup, validation and review. The key acts as a temporary bearer credential. Anyone with that key can access that session. The demo accepts only synthetic cases. It has no account system. It hides API documentation, denies incoming signals and externally supplied patches, and omits the operator CLI from the image.
+A browser-generated random session key stays in session storage. The API uses its hash to scope every incident listing, lookup, validation and review. The key acts as a temporary bearer credential. Anyone with that key can access that session. The incident replay accepts only synthetic cases. It has no account system. It hides API documentation, denies incoming signals and externally supplied patches, and omits the operator CLI from the image.
 
 Sessions are limited to 30 writes and 120 reads per minute, with single-process ceilings of 180 writes and 900 reads. Runs older than one hour disappear from queries and are pruned on subsequent API traffic. A restart clears all history. This design is for a bounded demonstration with one worker.
 

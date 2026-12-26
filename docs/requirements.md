@@ -36,7 +36,7 @@ Invalid input returns 422. Healthy targets return 409. Unexpected outcomes, over
 
 ## Public demo limits
 
-The [public deployment](architecture.md#public-demo) accepts the same three built-in scenarios. The frontend supplies a random session header to the incident routes. Cross-session reads and decisions return 404. Missing session keys return 403. The signal endpoint and external proposals are disabled. Public reviews have no external effects. Rate-limited requests return 429 and oversized requests return 413.
+The [public deployment](architecture.md#public-demo) supports the same three built-in scenarios and a separate stateless SQL inspector. The frontend supplies a random session header to the incident routes. Cross-session reads and decisions return 404. Missing session keys return 403. The signal endpoint and external proposals are disabled. Public reviews have no external effects. Rate-limited requests return 429 and oversized requests return 413.
 
 ## Repository inspection
 

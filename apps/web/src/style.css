@@ -170,3 +170,6 @@ details p, .finding code { margin-top:10px; }
 .repo-result section { margin: 1rem 0; }
 .repo-result pre, .repo-result code { overflow-wrap: anywhere; white-space: pre-wrap; }
 .environment { flex-wrap: wrap; }
+
+.environment .plain { color: #d3e6e4; border: 1px solid #ffffff40; }
+.environment .plain:hover, .environment .plain:focus-visible { color: white; border-color: #83efcc; }

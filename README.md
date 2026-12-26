@@ -1,37 +1,62 @@
 # TraceRoot AI
 
 [![TraceRoot verification](https://github.com/Navaneeth-007/TraceRoot-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/Navaneeth-007/TraceRoot-AI/actions/workflows/ci.yml)
-[**Try the live demo →**](https://traceroot-ai-tuar.onrender.com/) · [Download local v1.0.0](https://github.com/Navaneeth-007/TraceRoot-AI/releases/tag/v1.0.0) · [Architecture](docs/architecture.md) · [API contract](docs/requirements.md)
 
-TraceRoot AI investigates checkout failures in a controlled FastAPI service. It replays a request, connects the observed failure to likely causes, and tests a proposed repair in isolation. The React dashboard shows the evidence, the proposed diff and the review decision for each incident.
+**Investigate a reproducible failure, inspect the evidence, and test a repair in isolation.**
 
-## Try it in your browser
+[**Open the live demo**](https://traceroot-ai-tuar.onrender.com/) · [Download current source ZIP](https://github.com/Navaneeth-007/TraceRoot-AI/archive/refs/heads/main.zip) · [Architecture](docs/architecture.md) · [API contract](docs/requirements.md) · [Operator guide](docs/operator.md)
 
-[Open TraceRoot AI](https://traceroot-ai-tuar.onrender.com/) and select **Try live demo**. No installation, account or API key is required. If the service has been idle, allow about a minute for the first load.
+TraceRoot is a FastAPI and React incident investigation lab backed by PostgreSQL. It replays controlled checkout failures, ranks causes by evidence coverage, and presents a tested candidate for human review. A separate repository inspector checks simple SQL schema mismatches in public GitHub repositories.
 
-The database scenario sends a synthetic order to a real FastAPI service backed by PostgreSQL. Inspect **Hypotheses** to see why a missing column explains all four observations, then select **Validate repair**. Compare the failed insert with the passing control and review the diff. You can also investigate dependency and configuration failures from the scenario menu.
+## Check the website
 
-The hosted demo uses deterministic repair rules. Each browser session has its own temporary history. Runs expire after one hour or when the service restarts. Approval records a decision inside the demo. The public service has no GitHub credentials and cannot publish a patch.
+1. Open the [live demo](https://traceroot-ai-tuar.onrender.com/) and select **Try live demo**.
+2. Inspect **Evidence** and **Hypotheses**. The schema example shows PostgreSQL error `42703` and a missing `discount_code` column.
+3. Select **Validate repair** to see the isolated before/after result, patch diff, and risk notes.
+4. Select **Approve in demo** or **Reject patch**, then inspect **Activity**. The decision stays in the temporary session.
+5. Try **Dependency regression** and **Configuration regression** from the scenario selector.
 
-## Investigate a public repository
+The free hosted service can take about a minute to wake after inactivity. No account or API key is required. Runs expire after one hour or a server restart.
 
-Open **Repository investigation** in the live dashboard. Start with the bundled checkout example or enter a public GitHub repository URL and a PostgreSQL error such as `column "discount_code" of relation "orders" does not exist (42703)`. Select the proposed column type, investigate, and inspect the cited SQL files. **Validate candidate in isolation** reproduces the missing column in a temporary PostgreSQL table and shows a candidate `ALTER TABLE` statement.
+### Inspect a public repository
 
-If GitHub limits automatic lookup, choose **GitHub with pinned SQL file paths** and enter the full commit SHA and the two relative SQL paths. This reads the public files directly.
+Select **Repository investigation** in the header. The bundled example works immediately. For an external repository, choose **Public GitHub repository**, enter its HTTPS URL and a PostgreSQL missing-column error, then select **Investigate repository**. Review the cited SQL excerpts and select **Validate candidate in isolation**.
 
-The inspector supports simple, unquoted SQL `INSERT` and `CREATE TABLE` definitions in repositories with up to 12 SQL files of 64 KiB each. It pins the GitHub commit for validation. It does not run remote code, inspect ORM models, create pull requests, or modify the target. The type is selected by the operator and constraints and migrations require separate review. GitHub's unauthenticated read limits may apply. Do not paste secrets into error text.
+If GitHub limits automatic lookup, choose **GitHub with pinned SQL file paths**. Supply the full 40-character commit SHA and the relative paths to the `INSERT` and `CREATE TABLE` files. For a reproducible example, use this repository at commit `433d662c26acd19777007827de052512dfc730f9` with the following inputs.
+
+| Field | Value |
+| --- | --- |
+| Repository | `https://github.com/Navaneeth-007/TraceRoot-AI` |
+| INSERT file | `fixtures/schema-regression/insert_order.sql` |
+| CREATE TABLE file | `fixtures/schema-regression/001_orders.sql` |
+| Error | `column "discount_code" of relation "orders" does not exist (42703)` |
+| Column type | `text` |
+
+The inspector supports simple unquoted SQL definitions. Automatic lookup accepts up to 12 SQL files of 64 KiB each. Pinned mode reads two files directly. The validator models column names in a temporary PostgreSQL table and suggests an `ALTER TABLE` statement. It does not execute repository code, preserve original constraints or data, modify a target, or open a PR. Select the intended type and review any migration before use. Never paste secrets into the error field.
+
+## Screenshots
+
+![Live landing page](docs/assets/live-intro.jpg)
+
+| Incident evidence | Ranked hypotheses |
+| --- | --- |
+| ![Incident evidence](docs/assets/incident-evidence.jpg) | ![Evidence graph](docs/assets/hypotheses.jpg) |
+
+| Repair validation | Repository inspection |
+| --- | --- |
+| ![Validated repair](docs/assets/repair-validation.jpg) | ![Repository inspection](docs/assets/repository-inspection.jpg) |
+
+Screenshots were captured from the hosted application using the bundled schema scenario.
 
 ## Run locally
 
-Install Docker Desktop or Docker Engine with Docker Compose v2 supporting `--wait`. Start Docker and make sure ports 5173, 8000 and 8001 are free. The first build downloads dependencies. The default setup needs no API key, local Python or Node installation.
+### Prerequisites
 
-Download the release ZIP, extract it and open a terminal in the folder containing `compose.yaml`. Run
+- Docker Desktop or Docker Engine with Docker Compose v2 supporting `--wait`
+- Free local ports 5173, 8000 and 8001
+- Internet access for the first image build
 
-```sh
-docker compose up --build --wait --wait-timeout 180
-```
-
-Alternatively, clone the repository and run the same stack.
+The default stack needs no API keys, Python or Node installation on the host.
 
 ```sh
 git clone https://github.com/Navaneeth-007/TraceRoot-AI.git
@@ -39,45 +64,57 @@ cd TraceRoot-AI
 docker compose up --build --wait --wait-timeout 180
 ```
 
-Open [Incident explorer](http://127.0.0.1:5173). The [health endpoint](http://127.0.0.1:8000/api/health) should return `{"status":"ready"}`. Select **Run schema demo** to confirm the setup. The orders fixture intentionally returns HTTP 500. A successful investigation displays an open incident with SQLSTATE `42703`.
+Alternatively, extract the [current source ZIP](https://github.com/Navaneeth-007/TraceRoot-AI/archive/refs/heads/main.zip) and run the Compose command from the directory containing `compose.yaml`.
 
-### Stop and restart
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Select **Run schema demo**, inspect the evidence and select **Validate repair**. The fixture intentionally returns HTTP 500. The [health endpoint](http://127.0.0.1:8000/api/health) should return `{"status":"ready"}`.
 
 ```sh
+docker compose ps
+docker compose logs db orders api web
 docker compose down
-docker compose up --wait
 ```
 
-PostgreSQL keeps incident history in a named volume. If a service fails to start, inspect `docker compose ps` and `docker compose logs db orders api web`. For an initial build timeout, retry the build command with a longer wait. To change the local database password, copy `.env.example` to `.env` before first startup and choose a URL-safe value. Existing volumes retain their original credentials.
+The named PostgreSQL volume retains local incident history across restarts. To set a different local password, copy `.env.example` to `.env` before first startup and choose a URL-safe value. Existing volumes retain their credentials. The local stack binds to loopback and has no user login. Keep it off public networks.
 
-## Supported incidents
-
-| Scenario | Reproducer | Required control |
-| --- | --- | --- |
-| Schema | Insert references missing `orders.discount_code` | Store and read the discount, then accept a legacy insert |
-| Dependency | Pydantic v2 rejects the old `regex` argument | Accept a valid SKU and reject a malformed one using `pattern` |
-| Configuration | Zero timeout violates a positive bound | Validate 1500 ms against the 1–5000 ms contract |
-
-**Validate repair** runs a separate control. It leaves the original service unchanged. **Approve for draft** records a local decision. Publishing a draft requires a separate operator command.
-
-**Local Compose setup.** The development stack binds to loopback and uses synthetic inputs. The dashboard has no login. Keep it off public networks. Diagnosis and repair templates work offline after setup. Optional Codex proposals and the GitHub integration require separate credentials.
-
-## Integrate locally
-
-[API docs](http://127.0.0.1:8000/docs) · [Orders fixture](http://127.0.0.1:8001/docs) · [Codex and GitHub operator guide](docs/operator.md)
+### Run the hosted image locally
 
 ```sh
-curl -i -H 'Content-Type: application/json' --data-binary @fixtures/schema-regression/order.json http://127.0.0.1:8001/orders
-curl -fsS -X POST http://127.0.0.1:8000/api/demo
-curl -fsS -H 'Content-Type: application/json' -d '{"service":"orders-api","case":"dependency","status":500}' http://127.0.0.1:8000/api/signals
-curl -fsS http://127.0.0.1:8000/api/incidents
+docker build -f deploy/Dockerfile -t traceroot-demo .
+docker run --rm -p 127.0.0.1:10000:10000 traceroot-demo
 ```
 
-An incoming signal selects a fresh probe. It cannot submit logs, an arbitrary URL or trusted findings. See [acceptance checks and API](docs/requirements.md) for error semantics.
+Open [http://127.0.0.1:10000](http://127.0.0.1:10000). This mode uses temporary storage and the same restrictions as the hosted demo.
 
-## Develop and verify
+## What is tested
 
-Use Python 3.11 and Node 24 with the Compose CLI. Run from the repository root.
+| Scenario | Failure | Isolated control |
+| --- | --- | --- |
+| Schema | Insert references missing `orders.discount_code` | Persist the discount and accept a legacy insert |
+| Dependency | Pydantic v2 rejects the removed `regex` keyword | Accept a valid SKU and reject an invalid one using `pattern` |
+| Configuration | Checkout timeout is zero | Validate a 1500 ms timeout within the allowed range |
+| Public SQL | An `INSERT` references a column absent from a matching `CREATE TABLE` | Reproduce `42703` in a temporary table, then test the column addition |
+
+The built-in diagnosis and repair rules are deterministic. Hosted reviews cannot publish changes. Optional Codex proposals and GitHub draft PR creation require a separate, explicitly authorized [local operator workflow](docs/operator.md).
+
+## Architecture
+
+```mermaid
+flowchart TD
+    UI["React dashboard"] --> API["FastAPI investigator"]
+    API --> FIX["Orders fixture"]
+    FIX --> PG["PostgreSQL"]
+    API --> PG
+    API --> LAB["Repository inspector"]
+    LAB --> GH["Public GitHub SQL"]
+    LAB --> TEMP["Temporary SQL control"]
+    TEMP --> PG
+```
+
+The [architecture and threat model](docs/architecture.md) explain the local and hosted boundaries, evidence chain, database roles and validation limits. The [API contract](docs/requirements.md) documents routes and error behavior.
+
+## Verify and develop
+
+For development, install Python 3.11, Node 24 and Docker Compose. From the repository root
 
 ```sh
 python3.11 -m venv .venv311
@@ -89,6 +126,17 @@ sh scripts/check.sh
 sh scripts/verify-stack.sh
 ```
 
-The first script runs lint, Python tests, TypeScript, Vite, jsdom, embedded PostgreSQL DDL, candidate upgrade and downgrade, and a deterministic evaluation. The second starts Compose, creates synthetic runs and review decisions, restarts the API, checks persistence and runs Chromium at desktop and mobile widths. It leaves the stack running. For UI hot reload use `npm --prefix apps/web run dev -- --port 5174` with the API up.
+The first script runs lint, formatting, Python and frontend tests, PostgreSQL controls in PGlite, Compose validation and deterministic evaluation. The second starts the real Compose stack, checks persistence and runs browser tests. It leaves the stack running. [GitHub Actions](https://github.com/Navaneeth-007/TraceRoot-AI/actions/workflows/ci.yml) also builds the public image and tests isolated browser sessions.
 
-[GitHub Actions](.github/workflows/ci.yml) runs the checks and packages the verified source and checksum. Read [AGENTS.md](AGENTS.md) before contributing.
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `apps/api/` | FastAPI, diagnosis, validation, persistence and Alembic migrations |
+| `apps/web/` | React dashboard, repository inspector and browser tests |
+| `fixtures/` | Intentionally failing checkout service, SQL and settings |
+| `deploy/` | Self-contained public Docker image and startup script |
+| `scripts/` | Verification and optional local operator commands |
+| `tests/` | Python unit, integration and stack checks |
+| `docs/` | Architecture, API contract, operator guide and screenshots |
+| `AGENTS.md` | Repository instructions for coding agents |
