@@ -1,0 +1,65 @@
+name: traceroot
+x-python: &python
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  environment: &database
+    DATABASE_URL: postgresql+psycopg://traceroot:${POSTGRES_PASSWORD:-traceroot_demo}@db:5432/traceroot
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: traceroot
+      POSTGRES_DB: traceroot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-traceroot_demo}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "traceroot", "-d", "traceroot", "-h", "127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  orders:
+    <<: *python
+    command: ["sh", "-ec", "python fixtures/demo-fastapi/orders.py && exec python -m uvicorn orders:app --app-dir fixtures/demo-fastapi --host 0.0.0.0 --port 8001"]
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/openapi.json', timeout=2)"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  api:
+    <<: *python
+    environment:
+      <<: *database
+      DEMO_URL: http://orders:8001
+    depends_on:
+      orders:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/health"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+volumes:
+  pgdata:
