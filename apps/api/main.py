@@ -1,12 +1,15 @@
 import os
 from datetime import UTC, datetime
+from pathlib import Path
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, computed_field, field_validator
 from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -15,6 +18,7 @@ from sqlalchemy.orm import Session
 from apps.api.db import Event, Incident, Investigation
 from apps.api.diagnosis import Case, diagnose, rank
 from apps.api.investigator import ORDER
+from apps.api.public import RETENTION, protect, prune
 from apps.api.workflow import advance, append, history
 
 
@@ -73,17 +77,40 @@ class Detail(Summary):
     investigation: InvestigationView
 
 
-def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | None = None):
-    app = FastAPI(title="TraceRoot AI", version="1.0.0")
+def create_app(
+    engine: Engine | None = None,
+    transport: httpx.BaseTransport | None = None,
+    *,
+    public: bool = False,
+):
+    app = FastAPI(
+        title="TraceRoot AI", version="1.1.0", openapi_url=None if public else "/openapi.json"
+    )
+    if public:
+        protect(app)
+    next_cleanup = 0.0
     if engine is None and (url := os.getenv("DATABASE_URL")):
         engine = create_engine(url, pool_pre_ping=True)
     target = os.getenv("DEMO_URL", "http://127.0.0.1:8001").rstrip("/")
 
-    def session():
+    def session(request: Request):
+        nonlocal next_cleanup
         if engine is None:
             raise HTTPException(503, "Database is not configured.")
         with Session(engine, expire_on_commit=False) as db:
+            db.info["scope"] = (
+                request.state.scope if public and request.url.path != "/api/health" else None
+            )
+            if public and monotonic() >= next_cleanup:
+                next_cleanup = monotonic() + 60
+                prune(db)
             yield db
+
+    def visible(db: Session):
+        query = select(Incident).where(Incident.scope == db.info["scope"])
+        if public:
+            query = query.where(Incident.created_at >= datetime.now(UTC) - RETENTION)
+        return query
 
     Database = Annotated[Session, Depends(session)]
 
@@ -100,12 +127,12 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
     @app.get("/api/incidents")
     def incidents(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> list[Summary]:
         rows = db.scalars(
-            select(Incident).order_by(Incident.created_at.desc(), Incident.id).limit(limit)
+            visible(db).order_by(Incident.created_at.desc(), Incident.id).limit(limit)
         )
         return [Summary.model_validate(row) for row in rows]
 
     def lookup(incident_id: UUID, db: Database) -> Incident:
-        row = db.get(Incident, str(incident_id))
+        row = db.scalar(visible(db).where(Incident.id == str(incident_id)))
         if row is None:
             raise HTTPException(404, "Incident not found.")
         return row
@@ -154,6 +181,7 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
         except httpx.HTTPError as exc:
             raise HTTPException(502, "Could not reach the orders fixture.") from exc
         incident = diagnose(case, response)
+        incident.scope = db.info["scope"]
         db.add(incident)
         db.flush()
         append(db, incident, [], "diagnosed", {"case": case, "source": source})
@@ -168,7 +196,10 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
         # A signal only selects a fixed probe. It cannot assert a diagnosis.
         return run(signal.case, db, "signal")
 
+    if public:
+        dist = Path(__file__).resolve().parents[1] / "web" / "dist"
+        app.mount("/", StaticFiles(directory=dist, html=True, check_dir=False))
     return app
 
 
-app = create_app()
+app = create_app(public=os.getenv("TRACEROOT_PUBLIC") == "1")

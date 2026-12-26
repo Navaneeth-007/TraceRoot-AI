@@ -311,3 +311,68 @@ def test_operator_and_draft_boundary(database, monkeypatch):
         assert [p for p, _ in writes] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
         assert writes[2][1]["ref"] == "refs/heads/traceroot/" + item["id"]
         assert writes[3][1]["draft"] is True
+
+
+def test_public_demo_isolates_history_and_binds_review(database):
+    app = create_app(database, httpx.MockTransport(contract_target), public=True)
+    first = {"X-TraceRoot-Session": "a" * 64}
+    second = {"X-TraceRoot-Session": "b" * 64}
+    assert call(app, "GET", "/api/health").status_code == 200
+    assert call(app, "GET", "/api/incidents").status_code == 403
+    assert call(app, "POST", "/api/signals", headers=first).status_code == 404
+    assert (
+        call(app, "POST", "/api/demo", headers=first | {"sec-fetch-site": "cross-site"}).status_code
+        == 403
+    )
+    response = call(app, "POST", "/api/demo?case=dependency", headers=first)
+    assert response.status_code == 201 and first["X-TraceRoot-Session"] not in response.text
+    assert response.headers["cache-control"] == "no-store"
+    url = "/api/incidents/" + response.json()["id"]
+    assert call(app, "GET", "/api/incidents", headers=second).json() == []
+    assert (
+        call(app, "GET", "/api/incidents", headers=first).json()[0]["id"] == response.json()["id"]
+    )
+    assert call(create_app(database), "GET", "/api/incidents").json() == []
+    assert call(app, "GET", url, headers=second).status_code == 404
+    assert call(app, "POST", url + "/validate", headers=second).status_code == 404
+    assert (
+        call(
+            app, "POST", url + "/validate", headers=first, json={"replacement": "pattern"}
+        ).status_code
+        == 400
+    )
+    proof = call(app, "POST", url + "/validate", headers=first).json()["events"][-1]["payload"]
+    decision = {"action": "approved", "digest": proof["digest"]}
+    assert call(app, "POST", url + "/review", headers=second, json=decision).status_code == 404
+    assert call(app, "POST", url + "/review", headers=first, json=decision).status_code == 200
+
+
+def test_public_demo_expires_only_temporary_runs(database):
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from apps.api.public import prune
+
+    headers = {"X-TraceRoot-Session": "a" * 64}
+    for public in (True, False):
+        app = create_app(database, httpx.MockTransport(contract_target), public=public)
+        assert call(app, "POST", "/api/demo?case=configuration", headers=headers).status_code == 201
+    with Session(database) as session:
+        session.execute(text("UPDATE incidents SET created_at = '2000-01-01 00:00:00'"))
+        prune(session)
+        for table in ("incidents", "investigations", "events"):
+            assert session.scalar(text(f"SELECT count(*) FROM {table}")) == 1
+        assert session.scalar(text("SELECT count(*) FROM incidents WHERE scope IS NULL")) == 1
+
+
+def test_public_demo_limits(database):
+    from apps.api.public import Quotas
+
+    app = create_app(database, public=True)
+    first = {"X-TraceRoot-Session": "b" * 64}
+    assert call(app, "POST", "/api/demo", headers=first, content=b"x" * 1025).status_code == 413
+    quota = Quotas()
+    assert all(quota.allow("one", True) for _ in range(30))
+    assert not quota.allow("one", True)
+    assert quota.allow("two", True)
+    assert quota.allow("one", False)
