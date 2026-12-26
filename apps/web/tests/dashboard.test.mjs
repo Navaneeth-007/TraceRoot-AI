@@ -26,7 +26,7 @@ test('production bundle handles empty, replay, selection, copy and offline state
     if (method === 'POST' && path === '/api/demo') {
       const item = {
         id: crypto.randomUUID(), title: 'Order creation failed', service: 'orders-api',
-        created_at: new Date().toISOString(), status: 'OPEN',
+        events: [], hypotheses: [], created_at: new Date().toISOString(), status: 'OPEN',
         investigation: { finding: 'Missing orders.discount_code', evidence: [{ source: 'PostgreSQL', value: '42703' }] }
       }
       records.unshift(item)

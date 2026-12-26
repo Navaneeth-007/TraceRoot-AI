@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, type Incident, type Summary } from './api'
+import { api, type Incident, type Summary, type Scenario } from './api'
+import { Report } from './Report'
 import './style.css'
 
 const paths = {
@@ -21,21 +22,28 @@ function timestamp(iso: string) {
   })
 }
 
-function Preview() {
+const demos = {
+  schema: ['Schema regression', 'Replay a synthetic checkout against an older PostgreSQL schema.', 'Order writer', 'discount_code', 'Table · orders', 'id, customer_id, created_at'],
+  dependency: ['Dependency regression', 'Load a SKU validator written for Pydantic v1 using Pydantic v2.', 'SKU validator', 'Field(regex=…)', 'Pydantic v2', 'Field(pattern=…)'],
+  configuration: ['Configuration regression', 'Check the timeout loaded by the checkout service against its operating limits.', 'Checkout settings', 'timeout_ms = 0', 'Allowed range', '1–5000 ms'],
+}
+function Preview({ scenario }: { scenario: Scenario }) {
+  const [title, description, left, bad, right, good] = demos[scenario]
   return <div className="pane">
     <div className="eyebrow flex items-center gap-2"><Icon name="db" /> Fixture preview</div>
-    <h2>Schema regression</h2>
-    <p>Replay a synthetic checkout against an older PostgreSQL schema. TraceRoot compares the order writer with the database columns.</p>
+    <h2>{title}</h2><p>{description}</p>
     <div className="schema grid sm:grid-cols-2 gap-4">
-      <div><h3>Order writer</h3><code>customer_id</code><code className="missing">discount_code</code></div>
-      <div><h3>Table · orders</h3><code>id</code><code>customer_id</code><code>created_at</code></div>
+      <div><h3>{left}</h3><code className="missing">{bad}</code></div>
+      <div><h3>{right}</h3><code>{good}</code></div>
     </div>
     <p className="note">Run the demo to collect evidence. This preview is based on the fixture files.</p>
   </div>
 }
 
-function Investigation({ item }: { item: Incident }) {
+function Investigation(props: Parameters<typeof Report>[0]) {
+  const { item } = props
   const [copy, setCopy] = useState('Copy JSON')
+  useEffect(() => setCopy('Copy JSON'), [item])
   async function copyRecord() {
     try {
       await navigator.clipboard.writeText(JSON.stringify(item, null, 2))
@@ -53,15 +61,12 @@ function Investigation({ item }: { item: Incident }) {
       <div className="eyebrow">Root cause</div>
       <p>{item.investigation.finding}</p>
     </div>
-    <h3>Collected evidence</h3>
-    <dl>{item.investigation.evidence.map(({source, value}, i) =>
-      <div key={source} className="evidence"><dt><span>0{i + 1}</span> {source}</dt><dd><code>{value}</code></dd></div>
-    )}</dl>
-    <p className="note mt-5">Investigation only. No patch has been applied.</p>
+    <Report {...props} />
   </article>
 }
 
 function App() {
+  const [scenario, setScenario] = useState<Scenario>('schema')
   const [history, setHistory] = useState<Summary[]>([])
   const [selected, setSelected] = useState<Incident | null>(null)
   const [busy, setBusy] = useState('Loading')
@@ -70,9 +75,10 @@ function App() {
   async function act(label: string, action: () => Promise<void>) {
     setBusy(label)
     setError('')
-    try { await action() }
+    try { await action(); return true }
     catch (e) {
       setError(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Cannot reach the API. Check the local stack and refresh.')
+      return false
     } finally { setBusy('') }
   }
   function refresh() {
@@ -88,7 +94,7 @@ function App() {
 
   function replay() {
     void act('Running', async () => {
-      const item = await api.replay()
+      const item = await api.replay(scenario)
       setHistory(previous => [item, ...previous].slice(0, 50))
       setSelected(item)
     })
@@ -103,7 +109,11 @@ function App() {
     <main className="wrap">
       <div className="heading flex flex-wrap items-center justify-between gap-5">
         <div><div className="eyebrow">Investigations</div><h1>Incident explorer</h1></div>
-        <button className="primary" disabled={!!busy} onClick={replay}><Icon name="run" />{busy === 'Running' ? 'Running…' : 'Run schema demo'}</button>
+        <div className="actions launch">
+          <select aria-label="Demo scenario" value={scenario} disabled={!!busy} onChange={e => setScenario(e.target.value as Scenario)}>
+            {Object.entries(demos).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        <button className="primary" disabled={!!busy} onClick={replay}><Icon name="run" />{busy === 'Running' ? 'Running…' : 'Run ' + scenario + ' demo'}</button></div>
       </div>
       {error && <div role="alert">{error}</div>}
       <div className="layout grid items-start gap-5">
@@ -122,7 +132,8 @@ function App() {
           </div>
         </aside>
         <section className="panel" aria-live="polite" aria-busy={!!busy}>
-          {selected ? <Investigation key={selected.id} item={selected} /> : <Preview />}
+          {selected ? <Investigation key={selected.id} item={selected} busy={busy}
+            change={(label, fn) => act(label, async () => setSelected(await fn()))} /> : <Preview scenario={scenario}/>}
         </section>
       </div>
     </main>
