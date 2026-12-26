@@ -4,7 +4,7 @@
 
 **Investigate a reproducible failure, inspect the evidence, and test a repair in isolation.**
 
-[**Open the live demo**](https://traceroot-ai-tuar.onrender.com/) · [Download current source ZIP](https://github.com/Navaneeth-007/TraceRoot-AI/archive/refs/heads/main.zip) · [Architecture](docs/architecture.md) · [API contract](docs/requirements.md) · [Operator guide](docs/operator.md)
+[**Open the live demo**](https://traceroot-ai-tuar.onrender.com/) · [Download v1.1.0](https://github.com/Navaneeth-007/TraceRoot-AI/releases/tag/v1.1.0) · [Current source ZIP](https://github.com/Navaneeth-007/TraceRoot-AI/archive/refs/heads/main.zip) · [Architecture](docs/architecture.md) · [API contract](docs/requirements.md) · [Operator guide](docs/operator.md)
 
 TraceRoot is a FastAPI and React incident investigation lab backed by PostgreSQL. It replays controlled checkout failures, ranks causes by evidence coverage, and presents a tested candidate for human review. A separate repository inspector checks simple SQL schema mismatches in public GitHub repositories.
 
