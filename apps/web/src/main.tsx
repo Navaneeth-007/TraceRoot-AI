@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, type Incident, type Summary, type Scenario } from './api'
+import { LiveIntro } from './LiveIntro'
+import { api, live, type Incident, type Summary, type Scenario } from './api'
 import { Report } from './Report'
 import './style.css'
 
@@ -77,7 +78,7 @@ function App() {
     setError('')
     try { await action(); return true }
     catch (e) {
-      setError(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Cannot reach the API. Check the local stack and refresh.')
+      setError(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Cannot reach the API. Refresh and try again.')
       return false
     } finally { setBusy('') }
   }
@@ -99,14 +100,18 @@ function App() {
       setSelected(item)
     })
   }
+  const welcome = live && !selected
   return <>
     <header>
       <div className="wrap flex items-center justify-between">
         <div className="brand"><span><Icon name="branch" /></span>TraceRoot <b>AI</b></div>
-        <div className="environment">Local workspace</div>
+        <div className="environment">{live ? <><span className="online">Live demo</span>
+          <a href="https://github.com/Navaneeth-007/TraceRoot-AI" target="_blank" rel="noopener noreferrer">GitHub ↗</a></> : 'Local workspace'}</div>
       </div>
     </header>
     <main className="wrap">
+      {error && <div role="alert">{error} <button onClick={refresh} disabled={!!busy}>Retry</button></div>}
+      {welcome ? <LiveIntro scenario={scenario} choose={setScenario} busy={busy} start={replay}/> : <>
       <div className="heading flex flex-wrap items-center justify-between gap-5">
         <div><div className="eyebrow">Investigations</div><h1>Incident explorer</h1></div>
         <div className="actions launch">
@@ -115,7 +120,7 @@ function App() {
           </select>
         <button className="primary" disabled={!!busy} onClick={replay}><Icon name="run" />{busy === 'Running' ? 'Running…' : 'Run ' + scenario + ' demo'}</button></div>
       </div>
-      {error && <div role="alert">{error}</div>}
+
       <div className="layout grid items-start gap-5">
         <aside className="panel">
           <div className="rail flex items-center justify-between">
@@ -136,6 +141,8 @@ function App() {
             change={(label, fn) => act(label, async () => setSelected(await fn()))} /> : <Preview scenario={scenario}/>}
         </section>
       </div>
+      </>}
+      {live && selected && <p className="note privacy">Temporary session · Runs expire after one hour or a server restart. Review decisions cannot publish changes.</p>}
     </main>
   </>
 }

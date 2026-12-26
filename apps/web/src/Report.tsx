@@ -1,6 +1,6 @@
 import { EvidenceGraph } from './EvidenceGraph'
 import { useState } from 'react'
-import { api, type Incident, type Proof, type Decision } from './api'
+import { api, live, type Incident, type Proof, type Decision } from './api'
 
 type Change = (label: string, fn: () => Promise<Incident>) => Promise<boolean>
 type Props = { item: Incident; busy: string; change: Change }
@@ -23,12 +23,12 @@ function Review({ item, proof, change, busy }: Props & { proof: Proof }) {
       <p>Patch<br/><code>{proof.digest}</code></p>
     </details>
     {state === 'verified' && !confirm && <div className="actions">
-      <button className="primary" disabled={!!busy} onClick={() => setConfirm('approved')}>Approve for draft</button>
+      <button className="primary" disabled={!!busy} onClick={() => setConfirm('approved')}>{live ? 'Approve in demo' : 'Approve for draft'}</button>
       <button className="plain danger" disabled={!!busy} onClick={() => setConfirm('rejected')}>Reject patch</button>
     </div>}
     {state === 'verified' && confirm && <div className="finding">
       <h3>{confirm === 'approved' ? 'Approve this patch locally?' : 'Reject this patch?'}</h3>
-      <p>This review is final for this run. GitHub publishing requires a separate operator action.</p>
+      <p>This review is final for this run. {live ? 'No repository changes will be made.' : 'GitHub publishing requires a separate operator action.'}</p>
       <div className="actions">
         <button className="primary" disabled={!!busy}
           onClick={() => change('Reviewing', () => api.review(item.id, confirm, proof.digest))}>
@@ -37,7 +37,9 @@ function Review({ item, proof, change, busy }: Props & { proof: Proof }) {
         <button className="plain" onClick={() => setConfirm(null)}>Cancel</button>
       </div>
     </div>}
-    {state === 'approved' && <div className="finding"><h3>Approved locally</h3>
+    {state === 'approved' && live && <div className="finding"><h3>Approved in this demo</h3>
+      <p>Your review was recorded. The target and GitHub repository remain unchanged.</p></div>}
+    {state === 'approved' && !live && <div className="finding"><h3>Approved locally</h3>
       <p>Preview the draft against GitHub from the project root. This command is read-only.</p>
       <code>python -m scripts.remediate {item.id}</code></div>}
     {state === 'rejected' && <p className="notice">Patch rejected. Start another investigation to reconsider.</p>}
@@ -75,10 +77,10 @@ export function Report(props: Props) {
     </div>}
     {tab === 'Repair' && ready && <>
       <p>Reproduce this failure in a disposable control, then test the proposed change against the same contract.</p>
-      <details><summary>Use Codex CLI instead</summary>
+      {!live && <details><summary>Use Codex CLI instead</summary>
         <p>With a signed-in CLI, run this from the project root and refresh. Only a matching proposal with evidence can pass.</p>
         <code>python -m scripts.remediate {item.id} --codex</code>
-      </details>
+      </details>}
     </>}
     {tab === 'Repair' && verified && <Review {...props} proof={verified.payload}/>}
     {last?.kind === 'blocked' && <p className="notice">{last.payload.reason}</p>}
