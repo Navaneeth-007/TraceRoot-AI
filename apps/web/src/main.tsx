@@ -42,13 +42,13 @@ function Preview({ scenario }: { scenario: Scenario }) {
 
 function Investigation(props: Parameters<typeof Report>[0]) {
   const { item } = props
-  const [copy, setCopy] = useState('Copy JSON')
-  useEffect(() => setCopy('Copy JSON'), [item])
+  const [clipboard, setClipboard] = useState<{record: Incident; label: string}>()
+  const copy = clipboard?.record === item ? clipboard.label : 'Copy JSON'
   async function copyRecord() {
     try {
       await navigator.clipboard.writeText(JSON.stringify(item, null, 2))
-      setCopy('Copied')
-    } catch { setCopy('Copy failed') }
+      setClipboard({record: item, label: 'Copied'})
+    } catch { setClipboard({record: item, label: 'Copy failed'}) }
   }
   return <article className="pane">
     <div className="flex flex-wrap items-center justify-between gap-2">
