@@ -30,3 +30,20 @@ with httpx.Client(timeout=10, trust_env=False) as client:
         assert client.get(f"{base}/incidents").json()[0]["id"] == record["id"]
         assert client.get(f"{base}/incidents/{record['id']}").json() == record
         print(record["id"])
+        for case in ("dependency", "configuration", "schema"):
+            item = client.post(f"{base}/demo?case={case}").raise_for_status().json()
+            path = f"{base}/incidents/{item['id']}"
+            validated = client.post(path + "/validate").raise_for_status().json()
+            event = validated["events"][-1]
+            assert event["kind"] == "verified" and event["payload"]["case"] == case
+            if case == "schema":
+                assert event["payload"]["runner"] == "PostgreSQL temporary table"
+                assert "42703" in event["payload"]["before"]
+            decision = {"action": "rejected", "digest": event["payload"]["digest"]}
+            assert (
+                client.post(path + "/review", json=decision).json()["events"][-1]["kind"]
+                == "rejected"
+            )
+            assert client.post(path + "/review", json=decision).status_code == 409
+        # Validation must leave the real target failing.
+        assert client.post("http://127.0.0.1:8001/orders", json=order).status_code == 500

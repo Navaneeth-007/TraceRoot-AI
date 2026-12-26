@@ -180,3 +180,62 @@ def test_untrusted_telemetry(database, body):
     assert invalid.status_code == 422 and "private" not in invalid.text
     assert call(app, "POST", "/api/demo?case=configuration").status_code == 502
     assert call(app, "GET", "/api/incidents").json() == []
+
+
+def scenario_app(database):
+    def respond(request):
+        if request.url.path == "/orders":
+            return httpx.Response(
+                500,
+                json={
+                    "sqlstate": "42703",
+                    "field": "discount_code",
+                    "table": "orders",
+                    "columns": ["id", "customer_id", "created_at"],
+                },
+            )
+        return contract_target(request)
+
+    return create_app(database, httpx.MockTransport(respond))
+
+
+@pytest.mark.parametrize("case", ["schema", "configuration", "dependency"])
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_proof_and_single_review(database, case, decision):
+    app = scenario_app(database)
+    original = call(app, "POST", f"/api/demo?case={case}").json()
+    url = "/api/incidents/" + original["id"]
+    body = {"action": decision, "digest": "stale"}
+    assert call(app, "POST", url + "/review", json=body).status_code == 409
+    proof = call(app, "POST", url + "/validate").json()["events"][-1]
+    assert proof["kind"] == "verified"
+    assert proof["payload"]["case"] == case
+    assert "+++ b/" in proof["payload"]["diff"]
+    assert call(app, "POST", url + "/validate").status_code == 409
+    assert call(app, "POST", url + "/review", json=body).status_code == 409
+    body["digest"] = proof["payload"]["digest"]
+    reviewed = call(app, "POST", url + "/review", json=body).json()
+    assert reviewed["investigation"] == original["investigation"]
+    assert reviewed["events"][-1]["kind"] == decision
+    assert call(app, "POST", url + "/review", json=body).status_code == 409
+    assert call(create_app(database), "GET", url).json() == reviewed
+
+
+def test_tamper_detected(database):
+    app = scenario_app(database)
+    record = call(app, "POST", "/api/demo").json()
+    with database.begin() as conn:
+        conn.exec_driver_sql("UPDATE events SET kind='approved'")
+    assert call(app, "GET", "/api/incidents/" + record["id"]).status_code == 409
+
+
+def test_no_proposal_without_red_control(database, monkeypatch):
+    from fixtures.contracts import checks
+
+    app = scenario_app(database)
+    incident = call(app, "POST", "/api/demo?case=dependency").json()
+    monkeypatch.setattr(checks, "load", lambda case: {"keyword": "pattern"})
+    url = "/api/incidents/" + incident["id"]
+    blocked = call(app, "POST", url + "/validate").json()
+    assert blocked["events"][-1]["kind"] == "blocked"
+    assert "diff" not in blocked["events"][-1]["payload"]

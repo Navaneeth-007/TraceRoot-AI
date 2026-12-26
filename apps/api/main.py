@@ -12,9 +12,10 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from apps.api.db import Incident, Investigation
+from apps.api.db import Event, Incident, Investigation
 from apps.api.diagnosis import Case, diagnose, rank
 from apps.api.investigator import ORDER
+from apps.api.workflow import advance, append, history
 
 
 class Evidence(BaseModel):
@@ -49,7 +50,15 @@ class Signal(BaseModel):
     status: Literal[500]
 
 
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["approved", "rejected"]
+    digest: str
+
+
 class Detail(Summary):
+    events: list[dict] = []
+
     @computed_field
     @property
     def hypotheses(self) -> list[dict]:
@@ -79,6 +88,7 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
     @app.get("/api/health")
     def health(db: Database):
         db.execute(select(Incident.id, Investigation.finding).outerjoin(Investigation).limit(1))
+        db.execute(select(Event.checksum).limit(1))
         return {"status": "ready"}
 
     @app.get("/api/incidents")
@@ -88,18 +98,36 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
         )
         return [Summary.model_validate(row) for row in rows]
 
-    @app.get("/api/incidents/{incident_id}")
-    def detail(incident_id: UUID, db: Database) -> Detail:
+    def lookup(incident_id: UUID, db: Database) -> Incident:
         row = db.get(Incident, str(incident_id))
         if row is None:
             raise HTTPException(404, "Incident not found.")
-        return Detail.model_validate(row)
+        return row
+
+    def view(row: Incident, db: Database) -> Detail:
+        return Detail.model_validate(row).model_copy(update={"events": history(db, row)})
+
+    @app.get("/api/incidents/{incident_id}")
+    def detail(incident_id: UUID, db: Database) -> Detail:
+        return view(lookup(incident_id, db), db)
+
+    @app.post("/api/incidents/{incident_id}/validate")
+    def validate(incident_id: UUID, db: Database) -> Detail:
+        row = lookup(incident_id, db)
+        advance(db, row)
+        return view(row, db)
+
+    @app.post("/api/incidents/{incident_id}/review")
+    def review(incident_id: UUID, decision: Decision, db: Database) -> Detail:
+        row = lookup(incident_id, db)
+        advance(db, row, decision)
+        return view(row, db)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
         return JSONResponse(status_code=422, content={"detail": "Invalid request."})
 
-    def run(case: Case, db: Database) -> Detail:
+    def run(case: Case, db: Database, source: str = "demo") -> Detail:
         try:
             with httpx.Client(transport=transport, timeout=5, trust_env=False) as client:
                 path = "/orders" if case == "schema" else "/checks/" + case
@@ -121,8 +149,9 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
             raise HTTPException(502, "Could not reach the orders fixture.") from exc
         incident = diagnose(case, response)
         db.add(incident)
-        db.commit()
-        return Detail.model_validate(incident)
+        db.flush()
+        append(db, incident, [], "diagnosed", {"case": case, "source": source})
+        return view(incident, db)
 
     @app.post("/api/demo", status_code=201)
     def replay(db: Database, case: Case = "schema") -> Detail:
@@ -131,7 +160,7 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
     @app.post("/api/signals", status_code=201)
     def ingest(signal: Signal, db: Database) -> Detail:
         # A signal only selects a fixed probe. It cannot assert a diagnosis.
-        return run(signal.case, db)
+        return run(signal.case, db, "signal")
 
     return app
 
