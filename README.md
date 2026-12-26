@@ -13,6 +13,12 @@ The database scenario sends a synthetic order to a real FastAPI service backed b
 
 The hosted demo uses deterministic repair rules. Each browser session has its own temporary history. Runs expire after one hour or when the service restarts. Approval records a decision inside the demo. The public service has no GitHub credentials and cannot publish a patch.
 
+## Investigate a public repository
+
+Open **Repository investigation** in the live dashboard. Start with the bundled checkout example or enter a public GitHub repository URL and a PostgreSQL error such as `column "discount_code" of relation "orders" does not exist (42703)`. Select the proposed column type, investigate, and inspect the cited SQL files. **Validate candidate in isolation** reproduces the missing column in a temporary PostgreSQL table and shows a candidate `ALTER TABLE` statement.
+
+The inspector supports simple, unquoted SQL `INSERT` and `CREATE TABLE` definitions in repositories with up to 12 SQL files of 64 KiB each. It pins the GitHub commit for validation. It does not run remote code, inspect ORM models, create pull requests, or modify the target. The type is selected by the operator and constraints and migrations require separate review. GitHub's unauthenticated read limits may apply. Do not paste secrets into error text.
+
 ## Run locally
 
 Install Docker Desktop or Docker Engine with Docker Compose v2 supporting `--wait`. Start Docker and make sure ports 5173, 8000 and 8001 are free. The first build downloads dependencies. The default setup needs no API key, local Python or Node installation.

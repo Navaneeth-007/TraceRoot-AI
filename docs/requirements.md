@@ -37,3 +37,9 @@ Invalid input returns 422. Healthy targets return 409. Unexpected outcomes, over
 ## Public demo limits
 
 The [public deployment](architecture.md#public-demo) accepts the same three built-in scenarios. The frontend supplies a random session header to the incident routes. Cross-session reads and decisions return 404. Missing session keys return 403. The signal endpoint and external proposals are disabled. Public reviews have no external effects. Rate-limited requests return 429 and oversized requests return 413.
+
+## Repository inspection
+
+POST /api/repositories/analyze accepts a public GitHub URL or `bundled`, bounded error text, an optional full commit SHA and a column type from text, integer or boolean. It returns citations for a unique simple SQL INSERT and matching CREATE TABLE when the named column is absent. Unsupported cases return 422. Remote reads may return 503 when GitHub limits requests.
+
+POST /api/repositories/validate repeats inspection at the supplied revision, reproduces SQLSTATE 42703 in a temporary PostgreSQL table, and tests the candidate column addition. It returns a suggested SQL statement. No remote code is executed and no target is modified. Input errors and source text are not stored in incident history.

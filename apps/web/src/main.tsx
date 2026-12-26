@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { LiveIntro } from './LiveIntro'
 import { api, live, type Incident, type Summary, type Scenario } from './api'
 import { Report } from './Report'
+import { RepositoryLab } from './RepositoryLab'
 import './style.css'
 
 const paths = {
@@ -67,6 +68,7 @@ function Investigation(props: Parameters<typeof Report>[0]) {
 }
 
 function App() {
+  const [repository, setRepository] = useState(false)
   const [scenario, setScenario] = useState<Scenario>('schema')
   const [history, setHistory] = useState<Summary[]>([])
   const [selected, setSelected] = useState<Incident | null>(null)
@@ -106,10 +108,12 @@ function App() {
       <div className="wrap flex items-center justify-between">
         <div className="brand"><span><Icon name="branch" /></span>TraceRoot <b>AI</b></div>
         <div className="environment">{live ? <><span className="online">Live demo</span>
+          <button className="plain" onClick={() => setRepository(!repository)}>{repository ? 'Incident explorer' : 'Repository investigation'}</button>
           <a href="https://github.com/Navaneeth-007/TraceRoot-AI" target="_blank" rel="noopener noreferrer">GitHub ↗</a></> : 'Local workspace'}</div>
       </div>
     </header>
     <main className="wrap">
+      {repository ? <RepositoryLab /> : <>
       {error && <div role="alert">{error} <button onClick={refresh} disabled={!!busy}>Retry</button></div>}
       {welcome ? <LiveIntro scenario={scenario} choose={setScenario} busy={busy} start={replay}/> : <>
       <div className="heading flex flex-wrap items-center justify-between gap-5">
@@ -143,6 +147,7 @@ function App() {
       </div>
       </>}
       {live && selected && <p className="note privacy">Temporary session · Runs expire after one hour or a server restart. Review decisions cannot publish changes.</p>}
+      </>}
     </main>
   </>
 }

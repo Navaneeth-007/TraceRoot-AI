@@ -156,3 +156,17 @@ details p, .finding code { margin-top:10px; }
   .trace div { font-size:12px; gap:8px; }
   .trace i { flex-shrink:0; }
 }
+
+.repo-lab { max-width: 850px; margin: 2rem auto; }
+.repo-form, .repo-result { padding: 1.5rem; margin: 1.25rem 0; }
+.repo-form { display: grid; gap: 1rem; }
+.repo-form label { display: grid; gap: .4rem; font-weight: 600; }
+.repo-form input, .repo-form textarea, .repo-form select {
+  width: 100%; padding: .7rem; border: 1px solid #aab5c4; border-radius: .4rem;
+  background: white; color: #172331; font: inherit;
+}
+.repo-form textarea { min-height: 5rem; resize: vertical; }
+.repo-form .primary, .repo-result .primary { justify-self: start; }
+.repo-result section { margin: 1rem 0; }
+.repo-result pre, .repo-result code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.environment { flex-wrap: wrap; }

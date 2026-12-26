@@ -39,7 +39,7 @@ export interface Incident extends Summary {
 
 export const live = import.meta.env.MODE === 'demo'
 
-function sessionKey() {
+export function sessionKey() {
   const existing = sessionStorage.getItem('traceroot.session')
   if (existing) return existing
   const bytes = crypto.getRandomValues(new Uint8Array(32))

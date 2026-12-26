@@ -31,6 +31,13 @@ try {
   await next.locator('article').getByText(/SKU validator failed/).waitFor()
   await next.getByRole('button',{name:'Validate repair'}).click()
   await next.getByText(/Valid SKU accepted/).waitFor()
+  await click('Repository investigation')
+  await click('Investigate repository')
+  await page.getByText(/INSERT references discount_code/).waitFor()
+  await click('Validate candidate in isolation')
+  await page.getByText('Isolated validation passed').waitFor()
+  await page.getByText(/ALTER TABLE "demo"."orders"/).waitFor()
+  await click('Incident explorer')
   assert.deepEqual(errors,[])
   console.log('Public demo passed in two isolated browser contexts')
 } finally {
