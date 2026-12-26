@@ -62,6 +62,7 @@ def protect(app: FastAPI):
                 path != "/api/demo"
                 and path != "/api/incidents"
                 and not path.startswith("/api/incidents/")
+                and path not in ("/api/repositories/analyze", "/api/repositories/validate")
             ):
                 return JSONResponse({"detail": "Unavailable in public mode."}, 404)
             token = request.headers.get("x-traceroot-session", "")
@@ -79,14 +80,15 @@ def protect(app: FastAPI):
                     headers={"Retry-After": "60"},
                 )
             # The only public payload is a bounded review decision.
+            limit = 4096 if path.startswith("/api/repositories/") else MAX_BODY
             length = request.headers.get("content-length", "0")
             if (
                 "transfer-encoding" in request.headers
                 or not re.fullmatch(r"[0-9]{1,5}", length)
-                or int(length) > MAX_BODY
+                or int(length) > limit
             ):
                 return JSONResponse({"detail": "Request too large."}, 413)
-            if request.method == "POST" and not path.endswith("/review") and await request.body():
+            if request.method == "POST" and path not in ("/api/repositories/analyze", "/api/repositories/validate") and not path.endswith("/review") and await request.body():
                 return JSONResponse({"detail": "Public demos use fixed inputs."}, 400)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"

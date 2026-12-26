@@ -15,6 +15,7 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from apps.api import repositories
 from apps.api.db import Event, Incident, Investigation
 from apps.api.diagnosis import Case, diagnose, rank
 from apps.api.investigator import ORDER
@@ -117,6 +118,14 @@ def create_app(
     @app.exception_handler(SQLAlchemyError)
     async def unavailable(request, exc):
         return JSONResponse(status_code=503, content={"detail": "Incident storage unavailable."})
+
+    @app.post("/api/repositories/analyze")
+    def analyze_repository(body: repositories.Request):
+        return repositories.inspect(body)
+
+    @app.post("/api/repositories/validate")
+    def validate_repository(body: repositories.Request, db: Database):
+        return repositories.validate(body, db.get_bind())
 
     @app.get("/api/health")
     def health(db: Database):
