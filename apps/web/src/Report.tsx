@@ -1,3 +1,4 @@
+import { EvidenceGraph } from './EvidenceGraph'
 import { useState } from 'react'
 import { api, type Incident, type Proof, type Decision } from './api'
 
@@ -63,14 +64,7 @@ export function Report(props: Props) {
     {tab === 'Evidence' && <dl>{item.investigation.evidence.map(({source, value}, i) =>
       <div key={source} className="evidence"><dt><span>E{i+1}</span> {source}</dt><dd><code>{value}</code></dd></div>
     )}</dl>}
-    {tab === 'Hypotheses' && <div className="hypotheses">
-      <p className="note">Ranked by matching observations. The HTTP failure alone cannot identify a cause.</p>
-      {item.hypotheses.map(h => <div key={h.case}>
-        <div className="flex justify-between gap-2"><h3>{h.cause}</h3><b>{h.refs.length}/4</b></div>
-        <meter min={0} max={4} value={h.refs.length} aria-label={h.cause}/>
-        <p className="note">Matches {h.refs.map(r => 'E'+r).join(', ')}{h.missing.length ? ' · Missing ' + h.missing.join(', ') : ' · All expected signals present'}</p>
-      </div>)}
-    </div>}
+    {tab === 'Hypotheses' && <EvidenceGraph item={item} />}
     {tab === 'Activity' && <div className="journal">
       {!events.length && <p>Imported from the original incident store.</p>}
       {events.map(e => <details key={e.sequence}>
