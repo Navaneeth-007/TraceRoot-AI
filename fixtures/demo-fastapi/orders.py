@@ -2,13 +2,15 @@
 
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.exc import SQLAlchemyError
+
+from fixtures.contracts import checks
 
 FIXTURE = Path(__file__).resolve().parents[1] / "schema-regression"
 INSERT = text((FIXTURE / "insert_order.sql").read_text())
@@ -69,3 +71,11 @@ if __name__ == "__main__":
         for statement in (FIXTURE / "001_orders.sql").read_text().split(";"):
             if statement.strip():
                 conn.exec_driver_sql(statement)
+
+
+@app.post("/checks/{case}")
+def contract_check(case: Literal["dependency", "configuration"]):
+    failure = checks.validate(case, checks.load(case))
+    if failure:
+        return JSONResponse(status_code=500, content=failure)
+    return {"status": "ok"}

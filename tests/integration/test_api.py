@@ -140,3 +140,43 @@ def test_migration_roundtrip(database):
     assert not inspect(database).has_table("incidents")
     command.upgrade(config, "head")
     assert inspect(database).has_table("investigations")
+
+
+def contract_target(request):
+    reply = call(orders.app, "POST", request.url.path)
+    return httpx.Response(reply.status_code, content=reply.content)
+
+
+@pytest.mark.parametrize("case", ["configuration", "dependency"])
+def test_contract_replay_and_signal(database, case):
+    app = create_app(database, httpx.MockTransport(contract_target))
+    for path, body in [
+        (f"/api/demo?case={case}", None),
+        ("/api/signals", {"case": case, "service": "orders-api", "status": 500}),
+    ]:
+        reply = call(app, "POST", path, json=body)
+        assert reply.status_code == 201
+        lead, *others = reply.json()["hypotheses"]
+        assert lead["case"] == case and lead["refs"] == [1, 2, 3, 4]
+        assert all(h["refs"] == [1] for h in others)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"timeout_ms": False, "component": "checkout", "error": "greater_than"},
+        {"secret": "private"},
+        "a" * 5000,
+    ],
+)
+def test_untrusted_telemetry(database, body):
+    app = create_app(database, httpx.MockTransport(lambda r: httpx.Response(500, json=body)))
+    invalid = call(
+        app,
+        "POST",
+        "/api/signals",
+        json={"case": "configuration", "service": "orders-api", "status": 500, "log": "private"},
+    )
+    assert invalid.status_code == 422 and "private" not in invalid.text
+    assert call(app, "POST", "/api/demo?case=configuration").status_code == 502
+    assert call(app, "GET", "/api/incidents").json() == []

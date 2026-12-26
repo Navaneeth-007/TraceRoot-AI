@@ -1,18 +1,20 @@
 import os
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, computed_field, field_validator
 from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from apps.api.db import Incident, Investigation
-from apps.api.investigator import ORDER, investigate
+from apps.api.diagnosis import Case, diagnose, rank
+from apps.api.investigator import ORDER
 
 
 class Evidence(BaseModel):
@@ -40,12 +42,24 @@ class Summary(BaseModel):
         return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+class Signal(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    case: Case
+    service: Literal["orders-api"]
+    status: Literal[500]
+
+
 class Detail(Summary):
+    @computed_field
+    @property
+    def hypotheses(self) -> list[dict]:
+        return rank([e.model_dump() for e in self.investigation.evidence])
+
     investigation: InvestigationView
 
 
 def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | None = None):
-    app = FastAPI(title="TraceRoot AI", version="0.1.0")
+    app = FastAPI(title="TraceRoot AI", version="1.0.0")
     if engine is None and (url := os.getenv("DATABASE_URL")):
         engine = create_engine(url, pool_pre_ping=True)
     target = os.getenv("DEMO_URL", "http://127.0.0.1:8001").rstrip("/")
@@ -81,17 +95,43 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
             raise HTTPException(404, "Incident not found.")
         return Detail.model_validate(row)
 
-    @app.post("/api/demo", status_code=201)
-    def replay(db: Database) -> Detail:
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, exc):
+        return JSONResponse(status_code=422, content={"detail": "Invalid request."})
+
+    def run(case: Case, db: Database) -> Detail:
         try:
             with httpx.Client(transport=transport, timeout=5, trust_env=False) as client:
-                response = client.post(target + "/orders", json=ORDER)
+                path = "/orders" if case == "schema" else "/checks/" + case
+                with client.stream(
+                    "POST",
+                    target + path,
+                    json=ORDER if case == "schema" else None,
+                    headers={"Accept-Encoding": "identity"},
+                ) as upstream:
+                    if upstream.headers.get("content-encoding", "identity") != "identity":
+                        raise HTTPException(502, "Unsupported response encoding.")
+                    data = bytearray()
+                    for chunk in upstream.iter_bytes():
+                        if len(data) + len(chunk) > 4096:
+                            raise HTTPException(502, "Oversized fixture response.")
+                        data.extend(chunk)
+                    response = httpx.Response(upstream.status_code, content=bytes(data))
         except httpx.HTTPError as exc:
             raise HTTPException(502, "Could not reach the orders fixture.") from exc
-        incident = investigate(response)
+        incident = diagnose(case, response)
         db.add(incident)
         db.commit()
         return Detail.model_validate(incident)
+
+    @app.post("/api/demo", status_code=201)
+    def replay(db: Database, case: Case = "schema") -> Detail:
+        return run(case, db)
+
+    @app.post("/api/signals", status_code=201)
+    def ingest(signal: Signal, db: Database) -> Detail:
+        # A signal only selects a fixed probe. It cannot assert a diagnosis.
+        return run(signal.case, db)
 
     return app
 

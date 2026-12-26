@@ -21,7 +21,7 @@ services:
       retries: 30
   orders:
     <<: *python
-    command: ["sh", "-ec", "python fixtures/demo-fastapi/orders.py && exec python -m uvicorn orders:app --app-dir fixtures/demo-fastapi --host 0.0.0.0 --port 8001"]
+    command: ["sh", "-ec", "python -m fixtures.demo-fastapi.orders && exec python -m uvicorn orders:app --app-dir fixtures/demo-fastapi --host 0.0.0.0 --port 8001"]
     depends_on:
       db:
         condition: service_healthy
