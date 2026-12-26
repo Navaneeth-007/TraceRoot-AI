@@ -9,3 +9,8 @@
 .pytest_cache
 .ruff_cache
 evidence
+docs/demo.md
+walkthrough*
+TraceRoot-AI*.zip
+SHA256SUMS
+evaluation.json

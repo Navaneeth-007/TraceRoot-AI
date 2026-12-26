@@ -17,3 +17,11 @@ test-results/
 *.log
 *.pem
 *.key
+
+# Private working notes and locally generated packages
+/evidence/
+/docs/demo.md
+/walkthrough*
+/TraceRoot-AI*.zip
+/SHA256SUMS
+/evaluation.json

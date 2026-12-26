@@ -15,6 +15,5 @@ and preserve unrelated edits. Work in small, verifiable steps.
 - Run python -m pytest, python -m ruff check ., npm --prefix apps/web test,
   npm --prefix apps/web run build and docker compose config --quiet as applicable.
   Follow README.md for the real database and browser gates.
-- Record commands, results, failures and limitations in evidence/. Record model and
-  effort only from visible session metadata. Never infer a model, timestamp, user
-  decision, review, or competition outcome. Do not backdate commits.
+- Keep local verification notes in the ignored evidence/ directory. Never commit
+  private notes or package them with a release. Report observed results and limitations.

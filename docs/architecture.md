@@ -30,10 +30,9 @@ sequenceDiagram
     end
 ```
 
-The week-one run is synchronous. Each deliberate replay is a new observation.
-Only completed investigations are stored. The dashboard can reconstruct a run from
-its incident ID. A future workflow will persist intermediate states from detection
-through evidence collection, analysis, reproduction, validation and approval.
+Each replay is synchronous and creates a new observation only after a confirmed
+failure. The API stores subsequent validation and review events separately. The
+dashboard reconstructs each investigation from its incident ID.
 
 | Risk | Current control | Residual exposure |
 | --- | --- | --- |
@@ -42,11 +41,11 @@ through evidence collection, analysis, reproduction, validation and approval.
 | Corruption | Rolled-back failures, separate fixture schema, immutable app records | Shared local database role. Split credentials before connecting real services |
 | Unauthorized use | Loopback host ports, database on internal network, no repository credentials | No authentication or tenant isolation. Keep local |
 | Misdiagnosis | Require HTTP status, SQLSTATE, expected relation and observed column mismatch | A compromised fixture can lie. No production confidence claim |
-| Automated changes | Read-only investigation API apart from synthetic replay and evidence persistence | Patching and external actions remain disabled |
+| Automated changes | The API has no repository credentials. The operator CLI requires a reviewed plan | A privileged operator can create a branch and draft PR |
 
-## Release workflow
+## Investigation workflow
 
-The week-one description above documents the starting point. The API now admits three probes, stores intermediate proof and review events, and delegates all remote writes to a separate operator process.
+All three probes share one workflow. A separate operator process handles GitHub writes.
 
 ```mermaid
 flowchart TD
