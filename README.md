@@ -17,6 +17,8 @@ The hosted demo uses deterministic repair rules. Each browser session has its ow
 
 Open **Repository investigation** in the live dashboard. Start with the bundled checkout example or enter a public GitHub repository URL and a PostgreSQL error such as `column "discount_code" of relation "orders" does not exist (42703)`. Select the proposed column type, investigate, and inspect the cited SQL files. **Validate candidate in isolation** reproduces the missing column in a temporary PostgreSQL table and shows a candidate `ALTER TABLE` statement.
 
+If GitHub limits automatic lookup, choose **GitHub with pinned SQL file paths** and enter the full commit SHA and the two relative SQL paths. This reads the public files directly.
+
 The inspector supports simple, unquoted SQL `INSERT` and `CREATE TABLE` definitions in repositories with up to 12 SQL files of 64 KiB each. It pins the GitHub commit for validation. It does not run remote code, inspect ORM models, create pull requests, or modify the target. The type is selected by the operator and constraints and migrations require separate review. GitHub's unauthenticated read limits may apply. Do not paste secrets into error text.
 
 ## Run locally

@@ -97,3 +97,5 @@ Open [the public-mode UI](http://127.0.0.1:10000). With the web test dependencie
 The repository inspector reads bounded SQL blobs through the unauthenticated GitHub API at a pinned commit. It accepts only HTTPS GitHub repository URLs and never follows redirects. A bundled example works without GitHub access. The parser recognizes a limited subset of SQL and returns source excerpts and hashes. Error text is processed in memory and never sent to GitHub.
 
 Validation builds a temporary table from the parsed column names, reproduces the missing-column error, and tests a fixed, identifier-quoted column addition. The model omits original constraints, data and types. The transaction rolls back. The candidate is a suggestion requiring review. Remote code and migrations are never executed.
+
+A direct-file mode reads two explicitly named SQL files from raw.githubusercontent.com at a full commit SHA without using the GitHub listing API. Paths and hosts are restricted and redirects are disabled.

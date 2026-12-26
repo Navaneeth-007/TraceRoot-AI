@@ -78,3 +78,41 @@ def test_pinned_remote_snapshot(monkeypatch):
 def test_rejects_unrecognized_error():
     with pytest.raises(HTTPException):
         repo.inspect(repo.Request(repository="bundled", error="connection timeout"))
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["../secret.sql", "schema.sql"],
+        ["/etc/passwd", "schema.sql"],
+        ["a.sql", "a.sql"],
+        ["a.sql?token=x", "schema.sql"],
+    ],
+)
+def test_direct_paths_are_restricted(paths):
+    with pytest.raises(HTTPException) as exc:
+        repo.direct_sources("https://github.com/owner/project", "a" * 40, paths)
+    assert exc.value.status_code == 422
+
+
+def test_direct_inspection_uses_pinned_files(monkeypatch):
+    calls = []
+
+    def read(name, revision, paths):
+        calls.append((name, revision, paths))
+        return {
+            "schema.sql": "CREATE TABLE orders (id integer);",
+            "insert.sql": "INSERT INTO orders (id, code) VALUES (1, 'x');",
+        }
+
+    monkeypatch.setattr(repo, "raw_snapshot", read)
+    result = repo.inspect(
+        repo.Request(
+            repository="https://github.com/owner/project",
+            revision="a" * 40,
+            files=["insert.sql", "schema.sql"],
+            error='column "code" does not exist',
+        )
+    )
+    assert calls == [("owner/project", "a" * 40, ("insert.sql", "schema.sql"))]
+    assert result["missing"] == "code"

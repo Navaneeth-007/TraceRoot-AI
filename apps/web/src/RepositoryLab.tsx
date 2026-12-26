@@ -7,7 +7,7 @@ type Finding = {
   insert_columns: string[]; schema_columns: string[]
   writer: Citation; schema: Citation; patch?: string; validation?: string
 }
-type Input = { repository: string; error: string; revision?: string; column_type: string }
+type Input = { repository: string; error: string; revision?: string; column_type: string; files?: string[] }
 
 async function submit(action: 'analyze' | 'validate', input: Input): Promise<Finding> {
   const response = await fetch('/api/repositories/' + action, {
@@ -22,8 +22,11 @@ async function submit(action: 'analyze' | 'validate', input: Input): Promise<Fin
 }
 
 export function RepositoryLab() {
-  const [mode, setMode] = useState<'sample' | 'github'>('sample')
+  const [mode, setMode] = useState<'sample' | 'github' | 'files'>('sample')
   const [url, setUrl] = useState('')
+  const [revision, setRevision] = useState('')
+  const [writer, setWriter] = useState('')
+  const [schema, setSchema] = useState('')
   const [error, setError] = useState('SQLSTATE 42703: column "discount_code" of relation "orders" does not exist')
   const [type, setType] = useState('text')
   const [finding, setFinding] = useState<Finding | null>(null)
@@ -35,7 +38,9 @@ export function RepositoryLab() {
     try {
       const result = await submit(validate ? 'validate' : 'analyze', {
         repository: mode === 'sample' ? 'bundled' : url.trim(),
-        error, column_type: type, ...(validate && finding ? { revision: finding.revision } : {}),
+        error, column_type: type,
+        ...(mode === 'files' ? { revision: revision.trim().toLowerCase(), files: [writer.trim(), schema.trim()] } : {}),
+        ...(validate && finding ? { revision: finding.revision } : {}),
       })
       setFinding(result)
     } catch (e) {
@@ -48,15 +53,30 @@ export function RepositoryLab() {
     <p>Find a PostgreSQL missing-column mismatch in simple SQL files, then test a candidate in a disposable database table.</p>
     <div className="panel repo-form">
       <label>Source
-        <select value={mode} disabled={busy} onChange={e => { setMode(e.target.value as 'sample' | 'github'); reset() }}>
+        <select value={mode} disabled={busy} onChange={e => { setMode(e.target.value as 'sample' | 'github' | 'files'); reset() }}>
           <option value="sample">Bundled checkout example</option>
           <option value="github">Public GitHub repository</option>
+          <option value="files">GitHub with pinned SQL file paths</option>
         </select>
       </label>
-      {mode === 'github' && <label>GitHub repository URL
+      {mode !== 'sample' && <label>GitHub repository URL
         <input type="url" placeholder="https://github.com/owner/repository" value={url} disabled={busy}
           onChange={e => { setUrl(e.target.value); reset() }} />
       </label>}
+      {mode === 'files' && <>
+        <label>Full commit SHA
+          <input value={revision} maxLength={40} disabled={busy} placeholder="40 hexadecimal characters"
+            onChange={e => { setRevision(e.target.value); reset() }} />
+        </label>
+        <label>INSERT SQL file path
+          <input value={writer} disabled={busy} placeholder="sql/insert.sql"
+            onChange={e => { setWriter(e.target.value); reset() }} />
+        </label>
+        <label>CREATE TABLE SQL file path
+          <input value={schema} disabled={busy} placeholder="sql/schema.sql"
+            onChange={e => { setSchema(e.target.value); reset() }} />
+        </label>
+      </>}
       <label>PostgreSQL error
         <textarea value={error} maxLength={1500} disabled={busy} onChange={e => { setError(e.target.value); reset() }} />
       </label>
@@ -65,9 +85,9 @@ export function RepositoryLab() {
           <option value="text">text</option><option value="integer">integer</option><option value="boolean">boolean</option>
         </select>
       </label>
-      <button className="primary" disabled={busy || !error.trim() || (mode === 'github' && !url.trim())}
+      <button className="primary" disabled={busy || !error.trim() || (mode !== 'sample' && !url.trim()) || (mode === 'files' && (!/^[a-f0-9]{40}$/i.test(revision.trim()) || !writer.trim() || !schema.trim()))}
         onClick={() => { reset(); void run(false) }}>{busy ? 'Working…' : 'Investigate repository'}</button>
-      <p className="note">Only public repositories with up to 12 SQL files are supported. Do not paste secrets. Source is read from GitHub and never executed. Error text is processed in memory.</p>
+      <p className="note">Automatic lookup supports up to 12 SQL files. Use pinned file paths if GitHub limits lookup. Do not paste secrets. Source is read from GitHub and never executed. Error text is processed in memory.</p>
     </div>
     {message && <p role="alert">{message}</p>}
     {finding && <article className="panel repo-result" aria-live="polite">

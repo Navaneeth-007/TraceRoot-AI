@@ -36,6 +36,7 @@ class Request(BaseModel):
     error: str = Field(min_length=1, max_length=1500)
     revision: str | None = Field(default=None, max_length=40)
     column_type: Literal["text", "integer", "boolean"] = "text"
+    files: list[str] | None = Field(default=None, min_length=2, max_length=2)
 
 
 def repo_name(value: str) -> str:
@@ -85,6 +86,53 @@ def github_json(client: httpx.Client, path: str, limit: int = 1_000_000):
         raise HTTPException(502, "GitHub could not be reached or returned invalid data.") from exc
 
 
+def direct_sources(repository: str, revision: str | None, paths: list[str]):
+    name = repo_name(repository)
+    if not revision or not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise HTTPException(422, "Enter a full 40-character commit SHA for direct file inspection.")
+    if len(set(paths)) != 2 or any(
+        len(path) > 200
+        or not re.fullmatch(
+            r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\.sql", path
+        )
+        or any(part in (".", "..") for part in path.split("/"))
+        for path in paths
+    ):
+        raise HTTPException(422, "Enter two distinct relative SQL file paths.")
+    return revision, raw_snapshot(name, revision, tuple(paths))
+
+
+@lru_cache(maxsize=32)
+def raw_snapshot(name: str, revision: str, paths: tuple[str, str]):
+    consume_remote_budget()
+    files = {}
+    try:
+        with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
+            for path in paths:
+                url = f"https://raw.githubusercontent.com/{name}/{revision}/{path}"
+                with client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response:
+                    if response.status_code == 404:
+                        raise HTTPException(
+                            404, "SQL file or commit not found in the public repository."
+                        )
+                    if response.status_code in (403, 429):
+                        raise HTTPException(503, "GitHub file reads are temporarily limited.")
+                    if (
+                        response.status_code != 200
+                        or response.headers.get("content-encoding", "identity") != "identity"
+                    ):
+                        raise HTTPException(502, "GitHub could not serve the SQL file.")
+                    data = bytearray()
+                    for chunk in response.iter_bytes():
+                        if len(data) + len(chunk) > 65536:
+                            raise HTTPException(422, "SQL files must be at most 64 KiB.")
+                        data.extend(chunk)
+                    files[path] = data.decode("utf-8")
+    except (httpx.HTTPError, UnicodeError) as exc:
+        raise HTTPException(502, "GitHub SQL files could not be read.") from exc
+    return files
+
+
 def sources(repository: str, revision: str | None):
     if repository == SAMPLE:
         if revision not in (None, "bundled"):
@@ -107,8 +155,7 @@ _remote_minute = -1
 _remote_count = 0
 
 
-@lru_cache(maxsize=16)
-def snapshot(name: str, sha: str):
+def consume_remote_budget():
     global _remote_minute, _remote_count
     with _remote_lock:
         minute = int(monotonic() // 60)
@@ -117,6 +164,11 @@ def snapshot(name: str, sha: str):
         if _remote_count >= 6:
             raise HTTPException(429, "Repository read limit reached. Retry in a minute.")
         _remote_count += 1
+
+
+@lru_cache(maxsize=16)
+def snapshot(name: str, sha: str):
+    consume_remote_budget()
     with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
         tree = github_json(client, f"/repos/{name}/git/trees/{sha}?recursive=1", 8_000_000)
         if tree.get("truncated"):
@@ -217,7 +269,10 @@ def locate(files: dict[str, str], error: str):
 
 
 def inspect(request: Request):
-    revision, files = sources(request.repository, request.revision)
+    if request.files is not None:
+        revision, files = direct_sources(request.repository, request.revision, request.files)
+    else:
+        revision, files = sources(request.repository, request.revision)
     missing, ins, tab = locate(files, request.error)
 
     def cite(entry):
