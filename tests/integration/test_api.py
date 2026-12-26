@@ -1,0 +1,142 @@
+import asyncio
+import json
+from uuid import uuid4
+
+import httpx
+import orders
+import pytest
+from alembic import command
+from alembic.config import Config
+from psycopg.errors import UndefinedColumn
+from sqlalchemy import create_engine
+from sqlalchemy.exc import ProgrammingError
+
+from apps.api.investigator import ORDER
+from apps.api.main import create_app
+
+
+def call(app, method, path, **kwargs):
+    async def request():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            return await client.request(method, path, **kwargs)
+
+    return asyncio.run(request())
+
+
+@pytest.fixture
+def database(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path}/test.sqlite"
+    monkeypatch.setenv("DATABASE_URL", url)
+    command.upgrade(Config("alembic.ini"), "head")
+    db = create_engine(url)
+    yield db
+    db.dispose()
+
+
+def test_replay_persists_verified_fixture_response(database, monkeypatch):
+    # Simulate the PostgreSQL driver boundary. Real SQL is exercised separately.
+    class BrokenDatabase:
+        def begin(self):
+            raise ProgrammingError(
+                "insert", {}, UndefinedColumn('column "discount_code" does not exist')
+            )
+
+        def get_columns(self, table, schema):
+            assert (table, schema) == ("orders", "demo")
+            return [{"name": key} for key in ("id", "customer_id", "created_at")]
+
+    monkeypatch.setattr(orders, "inspect", lambda db: db)
+    monkeypatch.setattr(orders, "engine", BrokenDatabase())
+
+    def target(request):
+        assert request.url.path == "/orders"
+        assert json.loads(request.content) == ORDER
+        reply = call(orders.app, "POST", "/orders", json=ORDER)
+        assert reply.status_code == 500
+        return httpx.Response(reply.status_code, content=reply.content)
+
+    app = create_app(database, httpx.MockTransport(target))
+    assert call(app, "GET", "/api/health").status_code == 200
+    assert call(app, "GET", "/api/incidents").json() == []
+    first = call(app, "POST", "/api/demo")
+    assert first.status_code == 201, first.text
+    detail = first.json()
+    assert detail["status"] == "OPEN"
+    assert "orders.discount_code" in detail["investigation"]["finding"]
+    assert len(detail["investigation"]["evidence"]) == 4
+    assert "42703" in first.text and "DEMO10" not in first.text
+    second = call(app, "POST", "/api/demo").json()
+    assert second["id"] != detail["id"]
+    restarted = create_app(database)
+    assert call(restarted, "GET", "/api/incidents/" + detail["id"]).json() == detail
+    rows = call(restarted, "GET", "/api/incidents?limit=1").json()
+    assert len(rows) == 1 and rows[0]["id"] == second["id"]
+    assert "investigation" not in rows[0]
+
+
+@pytest.mark.parametrize(("status", "expected"), [(201, 409), (500, 502), (503, 502), (None, 502)])
+def test_no_write_on_other_outcomes(database, status, expected):
+    def respond(request):
+        if status is None:
+            raise httpx.ConnectTimeout("secret")
+        return httpx.Response(status, text="secret")
+
+    app = create_app(database, httpx.MockTransport(respond))
+    result = call(app, "POST", "/api/demo")
+    assert result.status_code == expected and "secret" not in result.text
+    assert call(app, "GET", "/api/incidents").json() == []
+
+
+def test_bad_requests(database, monkeypatch):
+    monkeypatch.setattr(orders, "engine", database)
+    app = create_app(database)
+    assert call(app, "GET", f"/api/incidents/{uuid4()}").status_code == 404
+    assert call(app, "GET", "/api/incidents/no").status_code == 422
+    assert call(app, "GET", "/api/incidents?limit=101").status_code == 422
+    assert call(orders.app, "POST", "/orders", json=ORDER | {"quantity": 0}).status_code == 422
+
+
+def test_unmigrated_store_is_not_ready():
+    app = create_app(create_engine("sqlite://"))
+    assert call(app, "GET", "/api/health").status_code == 503
+
+
+def test_corrected_control_accepts_identical_order(monkeypatch):
+    from sqlalchemy.pool import StaticPool
+
+    control = create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+    )
+    with control.begin() as conn:
+        conn.exec_driver_sql("ATTACH DATABASE ':memory:' AS demo")
+        conn.exec_driver_sql(
+            "CREATE TABLE demo.orders(id INTEGER PRIMARY KEY, customer_id int, discount_code text)"
+        )
+        conn.exec_driver_sql("CREATE TABLE demo.order_items(order_id int, sku text, quantity int)")
+    monkeypatch.setattr(orders, "engine", control)
+    reply = call(orders.app, "POST", "/orders", json=ORDER)
+    assert reply.status_code == 201
+    with control.connect() as conn:
+        row = conn.exec_driver_sql(
+            "SELECT id, discount_code, sku, quantity FROM demo.orders JOIN demo.order_items ON id = order_id"
+        ).one()
+        assert tuple(row) == (
+            reply.json()["id"],
+            ORDER["discount_code"],
+            ORDER["sku"],
+            ORDER["quantity"],
+        )
+    control.dispose()
+
+
+def test_migration_roundtrip(database):
+    from sqlalchemy import inspect
+
+    config = Config("alembic.ini")
+    command.check(config)
+    command.downgrade(config, "base")
+    assert not inspect(database).has_table("incidents")
+    command.upgrade(config, "head")
+    assert inspect(database).has_table("investigations")
