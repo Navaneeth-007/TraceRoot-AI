@@ -100,6 +100,20 @@ def propose(item):
         return json.loads(result.read_text())
 
 
+def compare_sources(gh, head, files):
+    for file in set(files) | {
+        "fixtures/demo-fastapi/orders.py",
+        "apps/api/requirements.txt",
+        "apps/api/proof.py",
+    }:
+        remote = gh.get(f"/contents/{file}", params={"ref": head}).raise_for_status().json()
+        require(
+            remote["type"] == "file"
+            and base64.b64decode(remote["content"]) == (ROOT / file).read_bytes(),
+            "GitHub sources differ from the tested checkout",
+        )
+
+
 def prepare(item, gh):
     case = trusted_case(item)
     events = item["events"]
@@ -119,17 +133,7 @@ def prepare(item, gh):
     base = gh.get("/commits/main").raise_for_status().json()
     head = base["sha"]
     path, old, new = candidate(case)
-    for file in set(local["sources"]) | {
-        "fixtures/demo-fastapi/orders.py",
-        "apps/api/requirements.txt",
-        "apps/api/proof.py",
-    }:
-        remote = gh.get(f"/contents/{file}", params={"ref": head}).raise_for_status().json()
-        require(
-            remote["type"] == "file"
-            and base64.b64decode(remote["content"]) == (ROOT / file).read_bytes(),
-            "GitHub sources differ from the tested checkout",
-        )
+    compare_sources(gh, head, local["sources"])
     if not old:
         exists = gh.get(f"/contents/{path}", params={"ref": head})
         require(exists.status_code == 404, "Candidate destination is not empty")

@@ -12,3 +12,5 @@ ddl=$(DATABASE_URL=postgresql+psycopg://localhost/traceroot python -m alembic up
 printf '%s\n' "$ddl" | node apps/web/tests/migration.mjs
 docker compose config --quiet
 echo 'Compose configuration valid'
+python -m scripts.render_control | node apps/web/tests/control.mjs
+python -m scripts.evaluate

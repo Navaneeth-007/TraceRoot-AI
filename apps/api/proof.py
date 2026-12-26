@@ -51,7 +51,10 @@ def digest(data) -> str:
 
 def inputs(case: Case) -> list[str]:
     if case == "schema":
-        return [f"{SCHEMA}/{name}" for name in ("001_orders.sql", "insert_order.sql", "order.json")]
+        return [
+            f"{SCHEMA}/{name}"
+            for name in ("001_orders.sql", "insert_order.sql", "order.json", "migrations/env.py")
+        ]
     return [f"fixtures/contracts/{case}.json", "fixtures/contracts/checks.py"]
 
 

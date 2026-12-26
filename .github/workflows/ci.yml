@@ -7,15 +7,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: |
             requirements-dev.txt
             apps/api/requirements.txt
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "24"
           cache: npm
@@ -26,5 +26,23 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: apps/web
       - run: sh scripts/verify-stack.sh
+      - name: Check read-only GitHub integration at the pushed revision
+        if: github.event_name == 'push' && github.repository == 'Navaneeth-007/TraceRoot-AI'
+        run: python -m scripts.verify_remote
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Package checked source and evaluation
+        run: |
+          git archive --format=zip --prefix=TraceRoot-AI/ --output=TraceRoot-AI.zip HEAD
+          python -m scripts.evaluate > evaluation.json
+          sha256sum TraceRoot-AI.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TraceRoot-${{ github.sha }}
+          path: |
+            TraceRoot-AI.zip
+            SHA256SUMS
+            evaluation.json
+          if-no-files-found: error
       - if: always()
         run: docker compose down
