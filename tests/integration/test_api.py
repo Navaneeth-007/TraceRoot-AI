@@ -239,3 +239,75 @@ def test_no_proposal_without_red_control(database, monkeypatch):
     blocked = call(app, "POST", url + "/validate").json()
     assert blocked["events"][-1]["kind"] == "blocked"
     assert "diff" not in blocked["events"][-1]["payload"]
+
+
+def test_operator_and_draft_boundary(database, monkeypatch):
+    import base64
+    from pathlib import Path
+
+    from scripts import remediate
+
+    app = scenario_app(database)
+    item = call(app, "POST", "/api/demo?case=dependency").json()
+    url = "/api/incidents/" + item["id"]
+    data = {"replacement": "pattern", "refs": [1, 2, 3, 4]}
+
+    def fake_codex(args, **kwargs):
+        assert "read-only" in args and "removed-kwargs" in kwargs["input"]
+        assert "TRACEROOT_GITHUB_TOKEN" not in kwargs["env"]
+        Path(args[args.index("-o") + 1]).write_text(json.dumps(data))
+
+    monkeypatch.setenv("TRACEROOT_GITHUB_TOKEN", "private")
+    monkeypatch.setattr(remediate.subprocess, "run", fake_codex)
+    proposal = remediate.propose(item)
+    for change in ({"refs": [1]}, {"replacement": "untrusted"}):
+        response = call(app, "POST", url + "/validate", json=data | change)
+        assert response.status_code == 409 and "untrusted" not in response.text
+    verified = call(app, "POST", url + "/validate", json=proposal).json()
+    proof = verified["events"][-1]["payload"]
+    assert proof["origin"] == "supplied"
+    approved = call(
+        app, "POST", url + "/review", json={"action": "approved", "digest": proof["digest"]}
+    ).json()
+    writes = []
+    head = "base"
+    stale = False
+
+    def github(req):
+        prefix = "/repos/" + remediate.REPO
+        assert req.url.path.startswith(prefix)
+        path = req.url.path[len(prefix) :]
+        if path == "/commits/main":
+            return httpx.Response(200, json={"sha": head, "commit": {"tree": {"sha": "tree"}}})
+        if path.startswith("/contents/"):
+            assert req.url.params["ref"] == head
+            content = b"changed" if stale else Path(path[10:]).read_bytes()
+            return httpx.Response(
+                200, json={"type": "file", "content": base64.b64encode(content).decode()}
+            )
+        assert req.method == "POST"
+        writes.append((path, json.loads(req.content)))
+        return httpx.Response(201, json={"sha": "created", "html_url": "draft"})
+
+    with httpx.Client(
+        base_url="https://api.github.com/repos/" + remediate.REPO,
+        transport=httpx.MockTransport(github),
+    ) as gh:
+        with pytest.raises(ValueError):
+            remediate.prepare(verified, gh)
+        stale = True
+        with pytest.raises(ValueError):
+            remediate.prepare(approved, gh)
+        stale = False
+        plan = remediate.prepare(approved, gh)
+        with pytest.raises(ValueError):
+            remediate.publish(plan, gh, "wrong")
+        head = "new"
+        with pytest.raises(ValueError):
+            remediate.publish(plan, gh, plan["token"])
+        assert not writes
+        head = "base"
+        assert remediate.publish(plan, gh, plan["token"]) == "draft"
+        assert [p for p, _ in writes] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
+        assert writes[2][1]["ref"] == "refs/heads/traceroot/" + item["id"]
+        assert writes[3][1]["draft"] is True

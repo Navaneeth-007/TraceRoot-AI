@@ -50,6 +50,12 @@ class Signal(BaseModel):
     status: Literal[500]
 
 
+class Proposal(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    replacement: str
+    refs: list[int]
+
+
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     action: Literal["approved", "rejected"]
@@ -112,9 +118,9 @@ def create_app(engine: Engine | None = None, transport: httpx.BaseTransport | No
         return view(lookup(incident_id, db), db)
 
     @app.post("/api/incidents/{incident_id}/validate")
-    def validate(incident_id: UUID, db: Database) -> Detail:
+    def validate(incident_id: UUID, db: Database, proposal: Proposal | None = None) -> Detail:
         row = lookup(incident_id, db)
-        advance(db, row)
+        advance(db, row, proposal=proposal)
         return view(row, db)
 
     @app.post("/api/incidents/{incident_id}/review")

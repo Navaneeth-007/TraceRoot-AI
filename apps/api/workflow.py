@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from apps.api.db import Event, Incident
 from apps.api.diagnosis import rank
-from apps.api.proof import Unproven, digest, prove
+from apps.api.proof import ADD, FIXES, Unproven, digest, prove
 
 
 def anchor(row: Incident) -> str:
@@ -47,7 +47,7 @@ def append(db: Session, row: Incident, events: list, kind: str, payload: dict):
         raise HTTPException(409, "Concurrent decision. Refresh the incident.") from exc
 
 
-def advance(db: Session, row: Incident, decision=None):
+def advance(db: Session, row: Incident, decision=None, proposal=None):
     events = history(db, row)
     state = events[-1]["kind"] if events else "diagnosed"
     if decision is not None:
@@ -71,4 +71,13 @@ def advance(db: Session, row: Incident, decision=None):
             {"reason": "Isolated controls failed. Recheck the fixture before a new run."},
         )
         return
+    if proposal is not None:
+        expected = {
+            "schema": ADD,
+            "configuration": str(FIXES["configuration"]["timeout_ms"]),
+            "dependency": FIXES["dependency"]["keyword"],
+        }
+        if proposal.refs != top["refs"] or proposal.replacement != expected[top["case"]]:
+            raise HTTPException(409, "Proposal or citations did not match the isolated control.")
+    proof["origin"] = "supplied" if proposal else "local"
     append(db, row, events, "verified", proof)
