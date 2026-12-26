@@ -16,12 +16,18 @@ def test_bundled_inspection_cites_real_files():
     assert "discount_code" not in result["schema_columns"]
 
 
-@pytest.mark.parametrize("url", [
-    "http://github.com/a/b", "https://github.com.evil.test/a/b",
-    "https://user@github.com/a/b", "https://github.com/a/b?token=x",
-    "https://github.com/a/b/tree/main", "https://127.0.0.1/a/b",
-    "https://github.com/a/..",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://github.com/a/b",
+        "https://github.com.evil.test/a/b",
+        "https://user@github.com/a/b",
+        "https://github.com/a/b?token=x",
+        "https://github.com/a/b/tree/main",
+        "https://127.0.0.1/a/b",
+        "https://github.com/a/..",
+    ],
+)
 def test_rejects_non_repository_urls(url):
     with pytest.raises(HTTPException) as exc:
         repo.repo_name(url)
@@ -33,8 +39,10 @@ def test_public_url_normalization():
 
 
 def test_no_guessing_from_unrelated_or_commented_sql():
-    files = {"schema.sql": "CREATE TABLE orders (id integer);",
-             "writer.sql": "-- INSERT INTO orders (discount_code) VALUES (1);"}
+    files = {
+        "schema.sql": "CREATE TABLE orders (id integer);",
+        "writer.sql": "-- INSERT INTO orders (discount_code) VALUES (1);",
+    }
     with pytest.raises(HTTPException):
         repo.locate(files, ERROR)
     files["writer.sql"] = "INSERT INTO orders (discount_code) VALUES (1);"
@@ -45,13 +53,24 @@ def test_no_guessing_from_unrelated_or_commented_sql():
 def test_pinned_remote_snapshot(monkeypatch):
     sha = "a" * 40
     calls = []
-    monkeypatch.setattr(repo, "snapshot", lambda name, revision: (
-        calls.append((name, revision)) or {
-            "schema.sql": "CREATE TABLE orders (id integer);",
-            "insert.sql": "INSERT INTO orders (id, code) VALUES (1, 'x');",
-        }))
-    result = repo.inspect(repo.Request(repository="https://github.com/owner/project",
-                                       revision=sha, error='column "code" does not exist'))
+    monkeypatch.setattr(
+        repo,
+        "snapshot",
+        lambda name, revision: (
+            calls.append((name, revision))
+            or {
+                "schema.sql": "CREATE TABLE orders (id integer);",
+                "insert.sql": "INSERT INTO orders (id, code) VALUES (1, 'x');",
+            }
+        ),
+    )
+    result = repo.inspect(
+        repo.Request(
+            repository="https://github.com/owner/project",
+            revision=sha,
+            error='column "code" does not exist',
+        )
+    )
     assert calls == [("owner/project", sha)]
     assert result["revision"] == sha
 

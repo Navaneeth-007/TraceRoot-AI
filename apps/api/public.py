@@ -88,7 +88,12 @@ def protect(app: FastAPI):
                 or int(length) > limit
             ):
                 return JSONResponse({"detail": "Request too large."}, 413)
-            if request.method == "POST" and path not in ("/api/repositories/analyze", "/api/repositories/validate") and not path.endswith("/review") and await request.body():
+            if (
+                request.method == "POST"
+                and path not in ("/api/repositories/analyze", "/api/repositories/validate")
+                and not path.endswith("/review")
+                and await request.body()
+            ):
                 return JSONResponse({"detail": "Public demos use fixed inputs."}, 400)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
