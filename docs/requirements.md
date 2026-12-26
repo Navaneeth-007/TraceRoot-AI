@@ -17,7 +17,7 @@ unrecognized response creates no incident.
 | Decide once | Only the verified digest is reviewable. Replay conflicts and integrity failures stop the operation | test_proof_and_single_review and test_tamper_detected |
 | Hand off to GitHub | Pinned source comparison, local approval and separate operator confirmation precede draft creation | scripts/verify_remote.py for reads and mock transport for writes |
 
-## HTTP API
+## Local HTTP API
 
 All routes below start with `/api`. Details include the immutable investigation, ranked hypotheses and an ordered events array. The original incident remains OPEN until a separate deployment and recovery process resolves it.
 
@@ -32,3 +32,8 @@ All routes below start with `/api`. Details include the immutable investigation,
 | POST /incidents/{id}/review | JSON action approved or rejected plus the verified digest. A stale or repeated decision returns 409 |
 
 Invalid input returns 422. Healthy targets return 409. Unexpected outcomes, oversized observations or unreachable fixtures return 502. These paths create no incident. Proposal mismatches return 409 and allow a new validation attempt. A blocked control is final for that run.
+
+
+## Public demo limits
+
+The [public deployment](architecture.md#public-demo) accepts the same three built-in scenarios. The frontend supplies a random session header to the incident routes. Cross-session reads and decisions return 404. Missing session keys return 403. The signal endpoint and external proposals are disabled. Public reviews have no external effects. Rate-limited requests return 429 and oversized requests return 413.

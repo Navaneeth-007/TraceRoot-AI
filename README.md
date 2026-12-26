@@ -1,9 +1,17 @@
 # TraceRoot AI
 
 [![TraceRoot verification](https://github.com/Navaneeth-007/TraceRoot-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/Navaneeth-007/TraceRoot-AI/actions/workflows/ci.yml)
-[Download v1.0.0](https://github.com/Navaneeth-007/TraceRoot-AI/releases/tag/v1.0.0) · [Architecture](docs/architecture.md) · [API contract](docs/requirements.md)
+[**Try the live demo →**](https://traceroot-ai-tuar.onrender.com/) · [Download local v1.0.0](https://github.com/Navaneeth-007/TraceRoot-AI/releases/tag/v1.0.0) · [Architecture](docs/architecture.md) · [API contract](docs/requirements.md)
 
 TraceRoot AI investigates checkout failures in a controlled FastAPI service. It replays a request, connects the observed failure to likely causes, and tests a proposed repair in isolation. The React dashboard shows the evidence, the proposed diff and the review decision for each incident.
+
+## Try it in your browser
+
+[Open TraceRoot AI](https://traceroot-ai-tuar.onrender.com/) and select **Try live demo**. No installation, account or API key is required. If the service has been idle, allow about a minute for the first load.
+
+The database scenario sends a synthetic order to a real FastAPI service backed by PostgreSQL. Inspect **Hypotheses** to see why a missing column explains all four observations, then select **Validate repair**. Compare the failed insert with the passing control and review the diff. You can also investigate dependency and configuration failures from the scenario menu.
+
+The hosted demo uses deterministic repair rules. Each browser session has its own temporary history. Runs expire after one hour or when the service restarts. Approval records a decision inside the demo. The public service has no GitHub credentials and cannot publish a patch.
 
 ## Run locally
 
@@ -44,9 +52,9 @@ PostgreSQL keeps incident history in a named volume. If a service fails to start
 
 **Validate repair** runs a separate control. It leaves the original service unchanged. **Approve for draft** records a local decision. Publishing a draft requires a separate operator command.
 
-**Local use only.** This stack binds to loopback and uses synthetic inputs. The dashboard has no login. Keep it off public networks. Diagnosis and repair templates work offline after setup. Optional Codex proposals and the GitHub integration require separate credentials.
+**Local Compose setup.** The development stack binds to loopback and uses synthetic inputs. The dashboard has no login. Keep it off public networks. Diagnosis and repair templates work offline after setup. Optional Codex proposals and the GitHub integration require separate credentials.
 
-## Integrate
+## Integrate locally
 
 [API docs](http://127.0.0.1:8000/docs) · [Orders fixture](http://127.0.0.1:8001/docs) · [Codex and GitHub operator guide](docs/operator.md)
 

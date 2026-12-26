@@ -1,6 +1,6 @@
 # Architecture and threat model
 
-The React and TypeScript dashboard uses a same-origin /api proxy. FastAPI sends a
+In the local Compose setup, the React and TypeScript dashboard uses a same-origin /api proxy. FastAPI sends a
 fixed synthetic order to a separate FastAPI target over the internal network.
 The fixture runs a parameterized insert against PostgreSQL and rolls back on error.
 After rollback it reads the actual columns. The investigator checks the result
@@ -73,4 +73,21 @@ flowchart TD
 
 **Authority.** The web service has no GitHub or Codex credentials. Validation compares a proposed edit to a tested allowlist. A review records local intent. A separate terminal process compares relevant files at one GitHub revision and requires a fresh confirmation token bound to the base, repository, incident, event and edit. Only a new branch can be created. The operator must inspect partial failures. No deploy or merge operation is implemented.
 
-**Residual risk.** The Compose stack shares a database role and trusts the installed fixture code. The loopback UI assumes one trusted operator. The fixture API is a controlled reproducer, not an externally facing service. Separate roles, authentication, stronger origin restrictions, quotas and independent audit storage would be prerequisites for a hosted service. The source ZIP is the runnable delivery option.
+**Local deployment limitations.** The Compose stack shares a database role and trusts the installed fixture code. The loopback UI assumes one trusted operator. The fixture API is a controlled reproducer, not an externally facing service. Separate roles, authentication, stronger origin restrictions, quotas and independent audit storage would be prerequisites for a hosted service. The local release preserves the full operator workflow.
+
+## Public demo
+
+The [hosted demo](https://traceroot-ai-tuar.onrender.com/) runs a separate [Docker image](../deploy/Dockerfile). One public FastAPI process serves the React bundle and the incident API. The orders fixture listens only on loopback. PostgreSQL runs on a Unix socket inside a private runtime directory. Initialization assigns different database roles to the investigator and fixture. Each container starts with an empty database. There is no persistent disk.
+
+A browser-generated random session key stays in session storage. The API uses its hash to scope every incident listing, lookup, validation and review. The key acts as a temporary bearer credential. Anyone with that key can access that session. The demo accepts only synthetic cases. It has no account system. It hides API documentation, denies incoming signals and externally supplied patches, and omits the operator CLI from the image.
+
+Sessions are limited to 30 writes and 120 reads per minute, with single-process ceilings of 180 writes and 900 reads. Runs older than one hour disappear from queries and are pruned on subsequent API traffic. A restart clears all history. This design is for a bounded demonstration with one worker.
+
+To run the public image locally, use
+
+```sh
+docker build -f deploy/Dockerfile -t traceroot-demo .
+docker run --rm -p 127.0.0.1:10000:10000 traceroot-demo
+```
+
+Open [the public-mode UI](http://127.0.0.1:10000). With the web test dependencies and Playwright installed, run `node apps/web/tests/public.e2e.mjs` to test two independent sessions. The hosted service uses manual deploys from main with `/api/health` as its readiness check.
